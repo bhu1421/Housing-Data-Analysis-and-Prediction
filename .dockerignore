@@ -1,0 +1,13 @@
+.git
+.venv
+.pytest_cache
+**/__pycache__
+**/.ipynb_checkpoints
+.aws
+.env
+*.env
+.streamlit/secrets.toml
+mlruns
+predictions.csv
+notebooks
+tests
