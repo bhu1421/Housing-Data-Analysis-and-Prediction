@@ -4,7 +4,7 @@ import requests
 import plotly.express as px
 import boto3, os
 from pathlib import Path
-from forecast_view import render_forecast
+from src.dashboard.scenario_view import render_scenario
 
 # ============================
 # Config
@@ -32,17 +32,19 @@ def load_data():
         "data/processed/cleaning_holdout.csv",
     )
     holdout = pd.read_csv(holdout_path)
-    disp = holdout[["date", "city_full", "price"]].rename(
+    disp = holdout[["date", "city_full", "zipcode", "price"]].rename(
         columns={"city_full": "region", "price": "actual_price"}
     )
+    disp["zipcode"] = disp["zipcode"].astype("Int64").astype("string").str.zfill(5)
     disp["date"] = pd.to_datetime(disp["date"])
     disp["year"] = disp["date"].dt.year
     disp["month"] = disp["date"].dt.month
     return holdout, disp
 
-dashboard_view = st.sidebar.radio("View", ["Historical results", "One-month forecast"])
-if dashboard_view == "One-month forecast":
-    render_forecast(lambda: load_data()[0])
+dashboard_view = st.sidebar.radio("View", ["Scenario prediction", "Historical results"])
+if dashboard_view == "Scenario prediction":
+    holdout_df, disp_df = load_data()
+    render_scenario(holdout_df, disp_df, API_URL)
     st.stop()
 
 holdout_df, disp_df = load_data()
@@ -99,8 +101,9 @@ if st.button("Show Predictions 🚀"):
 
             st.subheader("Predictions vs Actuals")
             st.dataframe(
-                view[["date", "region", "actual_price", "prediction"]].reset_index(drop=True),
-                use_container_width=True
+                view[["date", "region", "zipcode", "actual_price", "prediction"]].reset_index(drop=True),
+                use_container_width=True,
+                column_config={"zipcode": "ZIP code"},
             )
 
             c1, c2, c3 = st.columns(3)

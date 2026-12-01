@@ -11,3 +11,10 @@ mlruns
 predictions.csv
 notebooks
 tests
+
+# Keep the geographic lookup and dashboard/batch input in local serving builds.
+data/raw/*
+!data/raw/usmetros.csv
+data/processed/*
+!data/processed/cleaning_holdout.csv
+data/predictions/
