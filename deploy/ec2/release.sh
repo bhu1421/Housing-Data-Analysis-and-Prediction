@@ -83,7 +83,7 @@ docker run -d --name housing-api --network housing-net --restart unless-stopped 
 
 replacements+=(housing-ui)
 docker run -d --name housing-ui --network housing-net --restart unless-stopped \
-    -p 127.0.0.1:8501:8501 -e API_URL=http://housing-api:8000/predict \
+    -p 8501:8501 -e API_URL=http://housing-api:8000/predict \
     --mount "$holdout_mount" \
     "$ui_image"
 
