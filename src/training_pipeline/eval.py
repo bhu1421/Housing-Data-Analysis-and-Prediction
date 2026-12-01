@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from joblib import load
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from src.inference_pipeline.inference import align_model_features
 
 DEFAULT_EVAL = Path("data/processed/feature_engineered_eval.csv")
 DEFAULT_MODEL = Path("models/xgb_model.pkl")    
@@ -37,7 +38,7 @@ def evaluate_model(
     X_eval, y_eval = eval_df.drop(columns=[target]), eval_df[target]
 
     model = load(model_path)
-    y_pred = model.predict(X_eval)
+    y_pred = model.predict(align_model_features(X_eval, model))
 
     mae = float(mean_absolute_error(y_eval, y_pred))
     rmse = float(np.sqrt(mean_squared_error(y_eval, y_pred)))

@@ -53,3 +53,15 @@ python -m pytest --basetemp $testTemp
 ```
 
 The training and inference tests also use `data/processed/feature_engineered_eval.csv` and the saved model artifacts.
+
+### One-month ZIP price forecast
+
+Train and backtest the forecast from the repository root:
+
+```powershell
+python -m src.training_pipeline.forecast
+```
+
+The command saves `models/zip_price_forecast.pkl`. It learns from target months before 2020, selects the method on 2020–2021, and reports a one-step-ahead backtest from January 2022 through December 2023 against the last observed price. The forecast uses prices known at each monthly cutoff.
+
+In the Streamlit sidebar, select **One-month forecast**. **Project history** demonstrates a January 2024 forecast. To forecast an upcoming month, select **Upload newer prices** and choose a CSV with `date,zipcode,price`. Supply the same ZIP-level price measure used in training, with one positive dollar price per ZIP per month and at least four consecutive months for each ZIP you want to forecast. The app forecasts one month after the latest month in the file.

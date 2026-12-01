@@ -4,15 +4,14 @@ import requests
 import plotly.express as px
 import boto3, os
 from pathlib import Path
+from forecast_view import render_forecast
 
 # ============================
 # Config
 # ============================
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8000/predict")
-S3_BUCKET = os.getenv("S3_BUCKET", "housing-regression-data")
-REGION = os.getenv("AWS_REGION", "eu-west-2")
-
-s3 = boto3.client("s3", region_name=REGION)
+S3_BUCKET = os.getenv("S3_BUCKET", "house-price-421-bucket")
+REGION = os.getenv("AWS_REGION", "ap-south-1")
 
 def load_from_s3(key, local_path):
     """Download from S3 if not already cached locally."""
@@ -20,21 +19,19 @@ def load_from_s3(key, local_path):
     if not local_path.exists():
         os.makedirs(local_path.parent, exist_ok=True)
         st.info(f"📥 Downloading {key} from S3…")
-        s3.download_file(S3_BUCKET, key, str(local_path))
+        boto3.client("s3", region_name=REGION).download_file(S3_BUCKET, key, str(local_path))
     return str(local_path)
-
-# Paths (ensure available locally by fetching from S3 if missing)
-HOLDOUT_PATH = load_from_s3(
-    "processed/cleaning_holdout.csv",
-    "data/processed/cleaning_holdout.csv"
-)
 
 # ============================
 # Data loading
 # ============================
 @st.cache_data
 def load_data():
-    holdout = pd.read_csv(HOLDOUT_PATH)
+    holdout_path = load_from_s3(
+        "processed/cleaning_holdout.csv",
+        "data/processed/cleaning_holdout.csv",
+    )
+    holdout = pd.read_csv(holdout_path)
     disp = holdout[["date", "city_full", "price"]].rename(
         columns={"city_full": "region", "price": "actual_price"}
     )
@@ -42,6 +39,11 @@ def load_data():
     disp["year"] = disp["date"].dt.year
     disp["month"] = disp["date"].dt.month
     return holdout, disp
+
+dashboard_view = st.sidebar.radio("View", ["Historical results", "One-month forecast"])
+if dashboard_view == "One-month forecast":
+    render_forecast(lambda: load_data()[0])
+    st.stop()
 
 holdout_df, disp_df = load_data()
 

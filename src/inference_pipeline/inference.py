@@ -43,6 +43,23 @@ else:
 # ----------------------------
 # Core inference function
 # ----------------------------
+def align_model_features(df: pd.DataFrame, model) -> pd.DataFrame:
+    feature_columns = getattr(model, "feature_names_in_", TRAIN_FEATURE_COLUMNS)
+    if feature_columns is None:
+        return df
+
+    for expected, alternate in (
+        ("city_full_encoded", "city_encoded"),
+        ("city_encoded", "city_full_encoded"),
+    ):
+        if expected in feature_columns and expected not in df and alternate in df:
+            df = df.rename(columns={alternate: expected})
+    missing = [column for column in feature_columns if column not in df.columns]
+    if missing:
+        raise ValueError(f"Missing model features: {', '.join(missing)}")
+    return df.loc[:, feature_columns]
+
+
 def predict(
     input_df: pd.DataFrame,
     model_path: Path | str = DEFAULT_MODEL,
@@ -60,13 +77,13 @@ def predict(
 
     # Step 3: Encodings ----------------
     # Frequency encoding (zipcode)
-    if Path(freq_encoder_path).exists() and "zipcode" in df.columns:
+    if "zipcode" in df.columns:
         freq_map = load(freq_encoder_path)
         df["zipcode_freq"] = df["zipcode"].map(freq_map).fillna(0)
         df = df.drop(columns=["zipcode"], errors="ignore")
 
     # Target encoding (city_full → city_full_encoded)
-    if Path(target_encoder_path).exists() and "city_full" in df.columns:
+    if "city_full" in df.columns:
         target_encoder = load(target_encoder_path)
         df["city_full_encoded"] = target_encoder.transform(df["city_full"])
         df = df.drop(columns=["city_full"], errors="ignore")
@@ -82,15 +99,10 @@ def predict(
 
     # Step 5: Align to the saved model's schema, including older city encodings.
     model = load(model_path)
-    feature_columns = getattr(model, "feature_names_in_", TRAIN_FEATURE_COLUMNS)
-    if feature_columns is not None:
-        for expected, alternate in (
-            ("city_full_encoded", "city_encoded"),
-            ("city_encoded", "city_full_encoded"),
-        ):
-            if expected in feature_columns and expected not in df and alternate in df:
-                df[expected] = df[alternate]
-        df = df.reindex(columns=feature_columns, fill_value=0)
+    df = align_model_features(df, model)
+    non_numeric = df.select_dtypes(exclude=["number", "bool"]).columns
+    if len(non_numeric):
+        df = df.assign(**{column: pd.to_numeric(df[column]) for column in non_numeric})
 
     # Step 6: Predict
     preds = model.predict(df)

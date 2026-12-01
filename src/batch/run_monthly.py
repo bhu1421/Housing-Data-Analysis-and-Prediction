@@ -20,9 +20,9 @@ OUTPUT_DIR = Path("data/predictions")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def run_monthly_predictions():
+def run_monthly_predictions(holdout_path=HOLDOUT_PATH):
     # Load holdout
-    df = pd.read_csv(HOLDOUT_PATH)
+    df = pd.read_csv(holdout_path)
     df["date"] = pd.to_datetime(df["date"])
 
     # Group by year + month
