@@ -1,0 +1,118 @@
+name: Deploy Docker app to EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: housing-ec2
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-and-deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EC2_REGION: ${{ vars.AWS_REGION }}
+      ECR_REGION: ${{ vars.ECR_REGION || vars.AWS_REGION }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      AWS_PAGER: ""
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate deployment settings
+        run: |
+          : "${EC2_REGION:?Set the AWS_REGION repository variable}"
+          : "${AWS_ROLE_ARN:?Set the AWS_ROLE_ARN repository variable}"
+          : "${EC2_INSTANCE_ID:?Set the EC2_INSTANCE_ID repository variable}"
+          bash -n deploy/ec2/release.sh
+
+      - name: Build and test Docker images
+        run: |
+          docker build -t housing-api:build -f Dockerfile .
+          docker build -t housing-streamlit:build -f Dockerfile.streamlit .
+          docker run --rm \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/tests,target=/app/tests,readonly" \
+            housing-api:build python -m pytest -q -p no:cacheprovider tests/test_features.py
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.ECR_REGION || vars.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push versioned images
+        env:
+          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          for image in housing-api housing-streamlit; do
+            release="$ECR_REGISTRY/$image:$IMAGE_TAG"
+            docker tag "$image:build" "$release"
+            docker push "$release"
+          done
+
+      - name: Deploy to EC2 through Systems Manager
+        env:
+          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          parameters=$(jq -n \
+            --rawfile script deploy/ec2/release.sh \
+            --arg region "$ECR_REGION" --arg registry "$ECR_REGISTRY" --arg tag "$IMAGE_TAG" \
+            '{
+              commands: [
+                "bash -s -- " + ([$region, $registry, $tag] | @sh) +
+                " <<\u0027HOUSING_RELEASE\u0027\n" + $script + "\nHOUSING_RELEASE"
+              ],
+              executionTimeout: ["900"]
+            }')
+          command_id=$(aws ssm send-command \
+            --region "$EC2_REGION" \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --timeout-seconds 120 \
+            --parameters "$parameters" \
+            --query Command.CommandId --output text)
+          echo "SSM command: $command_id"
+
+          error_log="$RUNNER_TEMP/housing-ssm-error"
+          for attempt in {1..110}; do
+            if invocation=$(aws ssm get-command-invocation \
+              --region "$EC2_REGION" \
+              --command-id "$command_id" --instance-id "$EC2_INSTANCE_ID" \
+              --output json 2>"$error_log"); then
+              status=$(jq -r '.Status' <<< "$invocation")
+              case "$status" in
+                Pending|InProgress|Delayed|Cancelling) ;;
+                *)
+                  jq -r '.StatusDetails, .StandardOutputContent, .StandardErrorContent' <<< "$invocation"
+                  test "$status" = Success
+                  exit
+                  ;;
+              esac
+            elif ! grep -q InvocationDoesNotExist "$error_log"; then
+              cat "$error_log" >&2
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "Timed out waiting for SSM command $command_id" >&2
+          exit 1
