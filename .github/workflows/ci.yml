@@ -1,4 +1,4 @@
-name: Deploy Docker app to EC2
+name: Deploy Docker app to EC2_
 
 on:
   push:
