@@ -9,6 +9,12 @@ Housing Regression MLE is an end-to-end machine learning pipeline for predicting
 The codebase is organized into distinct pipelines following the flow:
 `Load → Preprocess → Feature Engineering → Train → Tune → Evaluate → Inference → Batch → Serve`
 
+## 🚀 Live Demo
+
+[Explore the EstateIQ Dashboard](http://43.204.230.4:8501/dashboard/)
+
+Deployed on AWS EC2 using Docker and Streamlit.
+
 ### Core Modules
 
 - **`src/feature_pipeline/`**: Data loading, preprocessing, and feature engineering
